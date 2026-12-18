@@ -93,10 +93,12 @@ canvas{width:100%;height:46vh;min-height:260px;background:var(--surface);border:
 .seg button{border:0;background:var(--surface);color:var(--ink);padding:8px 12px;font:inherit;font-size:.85rem}
 .seg button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;z-index:10}
-.modal .card{background:var(--surface);border-top:3px solid var(--rule);width:100%;max-width:560px;max-height:88vh;overflow:auto;border-radius:18px 18px 0 0;
-  padding:18px 16px calc(18px + env(safe-area-inset-bottom))}
-@media(min-width:600px){.modal{align-items:center}.modal .card{border-radius:18px}}
-.card img{max-width:100%;max-height:34vh;display:block;margin:0 auto 12px;border-radius:10px}
+.modal{align-items:stretch}
+.modal .card{background:var(--surface);border-top:3px solid var(--rule);width:100%;max-width:560px;height:100%;max-height:100%;overflow:auto;border-radius:0;
+  display:flex;flex-direction:column;padding:calc(18px + env(safe-area-inset-top)) 16px calc(18px + env(safe-area-inset-bottom))}
+.modal .card .btns:last-child{margin-top:auto;padding-top:16px}
+@media(min-width:600px){.modal{align-items:center}.modal .card{height:auto;max-height:88vh;border-radius:18px;padding:18px 16px}.modal .card .btns:last-child{margin-top:16px;padding-top:0}}
+.card img{max-width:100%;max-height:45vh;object-fit:contain;flex-shrink:0;display:block;margin:0 auto 12px;border-radius:10px}
 .card .btns{display:flex;flex-direction:column;gap:8px;margin-top:16px}
 .card input[type=text]{width:100%;font:inherit;padding:11px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);margin-top:12px}
 pre.log{font:12px/1.4 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-word;background:var(--surface);
@@ -8032,6 +8034,7 @@ function beginPlay(resume){
   $('#modeSeg').hidden = !simOk; state.mode = simOk ? 'sim' : 'gps';
   state.tab = 'map';
   const sv = resume ? getSave() : null;
+  state.dlg = null;
   if (sv){
     try {
       callLua('__W_restore', new shine.Table(JSON.parse(sv.data)));
@@ -8050,6 +8053,7 @@ function beginPlay(resume){
   saveInterval = setInterval(doSave, 20000);
   acquireWakeLock();
   refresh(true);
+  if (sv && sv.dlg && $('#modal').hidden){ state.dlg = sv.dlg; reshowDlg(); }
 }
 
 /* ---- time: tick with real elapsed seconds so timers catch up after the page was in the background ---- */
@@ -8091,7 +8095,7 @@ function getSave(){ try { const r = localStorage.getItem('wherigo:'+state.key); 
 function doSave(){
   if (!vm || !state.started) return;
   const raw = callLua('__W_save'); if (typeof raw !== 'string' || !raw) return;
-  try { localStorage.setItem('wherigo:'+state.key, JSON.stringify({ t: Date.now(), pos: state.pos, data: raw })); state.savedAt = Date.now(); }
+  try { localStorage.setItem('wherigo:'+state.key, JSON.stringify({ t: Date.now(), pos: state.pos, data: raw, dlg: state.dlg || null })); state.savedAt = Date.now(); }
   catch(e){ log(t('log.saveFail', {m: e.message}), true); }
 }
 function clearSave(){ try { localStorage.removeItem('wherigo:'+state.key); } catch(e){} }
@@ -8163,34 +8167,44 @@ function nudge(dn, de){
 }
 
 /* ------------------------------------------------------------------ modals */
-function showMessage(id, text, media, buttons){
+function showMessage(id, text, media, buttons, noAudio){
+  state.dlg = { k: 'm', id, text, media, buttons };
   const img = mediaUrl(media);
-  if (media && isAudio(media)) playAudio(media);
+  if (media && isAudio(media) && !noAudio) playAudio(media);
   $('#card').innerHTML = (img ? `<img src="${img}" alt="">` : '') + `<div class="desc">${rich(text)}</div>` +
     `<div class="btns">${buttons.map((b,i)=>`<button class="btn" data-i="${i}">${esc(u8safe(b))}</button>`).join('')}</div>`;
   $('#modal').hidden = false;
   $('#card').querySelectorAll('button').forEach(btn => btn.onclick = () => {
     const label = buttons[+btn.dataset.i];
+    state.dlg = null;
     $('#modal').hidden = true;
     callLua('__W_btn', id, label);
     refresh(true);
   });
 }
 const u8safe = s => s;
-function showInput(id, text, media, kind, choices){
+function showInput(id, text, media, kind, choices, noAudio){
+  state.dlg = { k: 'i', id, text, media, kind, choices };
   const img = mediaUrl(media);
-  if (media && isAudio(media)) playAudio(media);
+  if (media && isAudio(media) && !noAudio) playAudio(media);
   let body;
   if (kind === 'MultipleChoice' && choices.length)
     body = `<div class="btns">${choices.map((c,i)=>`<button class="btn ghost" data-i="${i}">${esc(c)}</button>`).join('')}</div>`;
   else body = `<input type="text" id="inp" autocomplete="off" autocapitalize="off"><div class="btns"><button class="btn" id="inpok">${t('btn.ok')}</button></div>`;
   $('#card').innerHTML = (img ? `<img src="${img}" alt="">` : '') + `<div class="desc">${rich(text)}</div>` + body;
   $('#modal').hidden = false;
-  const done = v => { $('#modal').hidden = true; callLua('__W_input', id, l1(v)); refresh(true); };
+  const done = v => { state.dlg = null; $('#modal').hidden = true; callLua('__W_input', id, l1(v)); refresh(true); };
   if (kind === 'MultipleChoice' && choices.length)
     $('#card').querySelectorAll('button').forEach(b => b.onclick = () => done(choices[+b.dataset.i]));
   else { const inp = $('#inp'); setTimeout(()=>inp.focus(), 50); $('#inpok').onclick = () => done(inp.value);
     inp.onkeydown = e => { if (e.key === 'Enter') done(inp.value); }; }
+}
+
+/* An unanswered game dialog is never lost: it comes back after the menu, the back button or an app restart. */
+function reshowDlg(){
+  const d = state.dlg; if (!d || !state.started || !vm || !$('#modal').hidden) return;
+  if (d.k === 'm') showMessage(d.id, d.text, d.media, d.buttons, true);
+  else showInput(d.id, d.text, d.media, d.kind, d.choices, true);
 }
 
 /* ------------------------------------------------------------------ rendering */
@@ -8524,7 +8538,7 @@ function renderMap(v){
 window.addEventListener('resize', () => { if (lmap && state.tab === 'map') lmap.invalidateSize(); });
 
 /* ------------------------------------------------------------------ menu, about, end screen */
-function closeModal(){ $('#modal').hidden = true; state.menuOpen = false; }
+function closeModal(){ $('#modal').hidden = true; state.menuOpen = false; reshowDlg(); }
 const donateOn = () => !!(CFG.donateUrl || CFG.bankIban);
 const amountNum = () => (typeof CFG.donateAmount === 'number' && CFG.donateAmount > 0) ? CFG.donateAmount : 2.5;
 const amountStr = () => amountNum().toFixed(2).replace('.', lang === 'et' ? ',' : '.') + ' €';
@@ -8681,10 +8695,14 @@ function appBack(){
   if (state.tab !== 'map'){ state.tab = 'map'; render(); return true; }
   showMenu(); return true;                              // game root: offer Home instead of silently leaving
 }
-const backGuard = () => { try { history.pushState({ wmg: 1 }, ''); } catch(e){} };
+// Chrome/Android skip history entries that were added without a user gesture, so the guard
+// entry is (re)added on the next touch; otherwise Back would close the installed app mid-game.
+let guardArmed = false;
+const backGuard = () => { try { history.pushState({ wmg: 1 }, ''); guardArmed = true; } catch(e){} };
 try { history.replaceState({ wmg: 0 }, ''); } catch(e){}
 backGuard();
-window.addEventListener('popstate', () => { if (appBack()) backGuard(); else history.back(); });
+document.addEventListener('pointerdown', () => { if (!guardArmed || !(history.state && history.state.wmg === 1)) backGuard(); }, true);
+window.addEventListener('popstate', () => { guardArmed = false; if (appBack()) backGuard(); else history.back(); });
 </script>
 </body>
 </html>
