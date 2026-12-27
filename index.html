@@ -7874,7 +7874,7 @@ et: {
  'map.recenter':'⌖ Minu asukoht','map.fitNear':'⚑ Mina + punkt','map.tilesOn':'Aluskaart: sees','map.tilesOff':'Aluskaart: väljas','map.north':'Põhja','map.west':'Läände','map.east':'Itta','map.south':'Lõunasse',
  'map.step':'Samm','map.hint':'Simulatsioonis saad ka kaardil klõpsata, et liikuda.',
  'map.pos':'Asukoht: {lat}, {lon} (±{acc} m)','map.nopos':'Otsin GPS-signaali…','map.noposSim':'Puuduta kaarti, et asukoht valida.','map.gpsErr':'GPS ei tööta: {m}','gps.denied':'asukoha luba puudub',
- 'menu.home':'⌂ Avaleht (mäng salvestatakse)','menu.finish':'⚑ Lõpeta seiklus','menu.about':'Teave ja litsentsid','menu.builder':'🛠 Kasseti ehitaja','menu.builderBack':'← Tagasi ehitajasse (mäng salvestatakse)','menu.lang':'Keel',
+ 'menu.home':'⌂ Avaleht (mäng salvestatakse)','menu.finish':'⚑ Lõpeta seiklus','menu.testOff':'✥ Testrežiim (nooled kaardil): väljas','menu.testOn':'✥ Testrežiim (nooled kaardil): SEES','menu.testHint':'Testrežiim on sees: järgmises mängus saad kaardil nooltega liikuda ilma GPS-ita.','menu.about':'Teave ja litsentsid','menu.builder':'🛠 Kasseti ehitaja','menu.builderBack':'← Tagasi ehitajasse (mäng salvestatakse)','menu.lang':'Keel',
  'menu.confirmFinish':'Lõpetan seikluse? Mängu saad hiljem uuesti alustada.','coffee':'Osta arendajale kohv','coffee.title':'Osta arendajale kohv','coffee.text':'Aitäh, et WhereMeGo sulle meeldib! Kohvi hind on {a}. Vali, kuidas maksad.','coffee.paypal':'PayPal (kiirlink) – {a}','coffee.bank':'Pangaülekanne','coffee.name':'Saaja','coffee.amount':'Summa','coffee.ref':'Selgitus','coffee.copy':'Kopeeri IBAN','coffee.copied':'Kopeeritud ✓',
  'about.intro':'Avatud lähtekoodiga Wherigo kassettide mängija. Kassetid ja mängu salvestused jäävad sinu seadmesse.',
  'about.built':'Tehtud kasutades: {moon} (MIT, Lua 5.1 VM), Yueliang (MIT, Lua 5.1 kompilaator), {leaf} (BSD-2). Kaardiandmed © {osm} kaastöölised.',
@@ -7907,7 +7907,7 @@ en: {
  'map.recenter':'⌖ My location','map.fitNear':'⚑ Me + point','map.tilesOn':'Basemap: on','map.tilesOff':'Basemap: off','map.north':'North','map.west':'West','map.east':'East','map.south':'South',
  'map.step':'Step','map.hint':'In simulation you can also tap the map to move.',
  'map.pos':'Position: {lat}, {lon} (±{acc} m)','map.nopos':'Searching for GPS…','map.noposSim':'Tap the map to set your position.','map.gpsErr':'No GPS: {m}','gps.denied':'location permission denied',
- 'menu.home':'⌂ Home (the game is saved)','menu.finish':'⚑ Finish adventure','menu.about':'About and licences','menu.builder':'🛠 Cartridge builder','menu.builderBack':'← Back to builder (the game is saved)','menu.lang':'Language',
+ 'menu.home':'⌂ Home (the game is saved)','menu.finish':'⚑ Finish adventure','menu.testOff':'✥ Test mode (arrows on the map): off','menu.testOn':'✥ Test mode (arrows on the map): ON','menu.testHint':'Test mode is on: in the next game you can move with arrows on the map without GPS.','menu.about':'About and licences','menu.builder':'🛠 Cartridge builder','menu.builderBack':'← Back to builder (the game is saved)','menu.lang':'Language',
  'menu.confirmFinish':'Finish the adventure? You can start it again later.','coffee':'Buy the developer a coffee','coffee.title':'Buy the developer a coffee','coffee.text':'Thanks for liking WhereMeGo! A coffee costs {a}. Choose how to pay.','coffee.paypal':'PayPal (quick link) – {a}','coffee.bank':'Bank transfer','coffee.name':'Recipient','coffee.amount':'Amount','coffee.ref':'Reference','coffee.copy':'Copy IBAN','coffee.copied':'Copied ✓',
  'about.intro':'An open-source player for Wherigo cartridges. Cartridges and saved games stay on your device.',
  'about.built':'Built with {moon} (MIT, Lua 5.1 VM), Yueliang (MIT, Lua 5.1 compiler) and {leaf} (BSD-2). Map data © {osm} contributors.',
@@ -7979,6 +7979,17 @@ function parseGWC(buf){
 
 /* ------------------------------------------------------------------ Lua / Moonshine bridge */
 const DEV_SIM = /[?&]sim\b/.test(location.search);
+// test mode (menu switch): arrows on the map to walk without GPS; remembered on this device
+const testMode = () => { try { return localStorage.getItem('wheremego:testMode') === '1'; } catch(e){ return false; } };
+function setTestMode(on){
+  try { on ? localStorage.setItem('wheremego:testMode', '1') : localStorage.removeItem('wheremego:testMode'); } catch(e){}
+  if (state.started && vm && !state.fromBuilder && !DEV_SIM){
+    $('#modeSeg').hidden = !on;
+    setMode(on ? 'sim' : 'gps');
+    if (state.tab !== 'map'){ state.tab = 'map'; state.detail = null; }
+    render();
+  }
+}
 const state = { tab:'start', mode:'gps', pos:null, snap:null, snapJson:'', detail:null, started:false,
   medias:{}, urls:{}, simStep:10, pickTarget:null, screenReq:null, follow:true, mapFitted:false, endShown:false };
 let vm = null, timer = null, saveInterval = null, gpsWatch = null, current = null, lastTick = 0, wakeLock = null, audioEl = null;
@@ -8043,7 +8054,7 @@ function beginPlay(resume){
   ls.set('wheremego:last', state.key); ls.set('wheremego:played:' + state.key, String(Date.now()));
   if (!resume) ls.del('wheremego:done:' + state.key);
   $('#nav').hidden = false;
-  const simOk = state.fromBuilder || DEV_SIM;          // simulation only for testing (builder, or ?sim for developers)
+  const simOk = state.fromBuilder || DEV_SIM || testMode();   // simulation: builder test, ?sim, or test mode from the menu
   $('#modeSeg').hidden = !simOk; state.mode = simOk ? 'sim' : 'gps';
   state.tab = 'map';
   const sv = resume ? getSave() : null;
@@ -8617,6 +8628,7 @@ function showMenu(){
     ${playing ? `<button class="btn ghost" data-m="home">${state.fromBuilder ? t('menu.builderBack') : t('menu.home')}</button><button class="btn ghost" data-m="finish">${t('menu.finish')}</button>` : ''}
     <div class="row" style="align-items:center;margin-top:0"><span class="muted small">${t('menu.lang')}</span><span class="seg" id="langSeg"><button data-l="et" aria-pressed="${lang === 'et'}">Eesti</button><button data-l="en" aria-pressed="${lang === 'en'}">English</button></span></div>
     ${state.fromBuilder ? '' : `<button class="btn ghost" data-m="builder">${t('menu.builder')}</button>`}
+    ${state.fromBuilder || DEV_SIM ? '' : `<button class="btn ghost" data-m="test" aria-pressed="${testMode()}">${t(testMode() ? 'menu.testOn' : 'menu.testOff')}</button>`}
     <button class="btn ghost" data-m="about">${t('menu.about')}</button>
     <button class="btn ghost" data-m="close">${t('btn.close')}</button>
     ${coffeeLink()}</div>`;
@@ -8629,6 +8641,7 @@ function showMenu(){
     else if (m === 'about') showAbout();
     else if (m === 'home') goHome();
     else if (m === 'builder') openBuilder();
+    else if (m === 'test'){ const on = !testMode(); setTestMode(on); closeModal(); if (on && !(state.started && vm)) alert(t('menu.testHint')); }
     else if (m === 'finish'){ closeModal(); if (confirm(t('menu.confirmFinish'))){ ls.set('wheremego:done:' + state.key, '1'); state.endShown = true; showEnd(); } }
   });
 }
