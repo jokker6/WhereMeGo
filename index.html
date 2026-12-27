@@ -97,6 +97,19 @@ canvas{width:100%;height:46vh;min-height:260px;background:var(--surface);border:
 .modal .card{background:var(--surface);border-top:3px solid var(--rule);width:100%;max-width:560px;height:100%;max-height:100%;overflow:auto;border-radius:0;
   display:flex;flex-direction:column;padding:calc(18px + env(safe-area-inset-top)) 16px calc(18px + env(safe-area-inset-bottom))}
 .modal .card .btns:last-child{margin-top:auto;padding-top:16px}
+/* dialog animations: open (fade + slide up), page change (slide in from the side), close (ghost copy fades out) */
+@keyframes mFade{from{opacity:0}}
+@keyframes mUp{from{opacity:0;transform:translateY(34px)}}
+@keyframes mSwap{from{opacity:.15;transform:translateX(22px)}}
+@keyframes mOut{to{opacity:0}}
+@keyframes mDown{to{opacity:0;transform:translateY(34px)}}
+.modal:not([hidden]){animation:mFade .2s ease-out}
+.modal:not([hidden]) .card{animation:mUp .26s cubic-bezier(.2,.8,.3,1)}
+.modal.swap .card{animation:mSwap .22s cubic-bezier(.2,.8,.3,1)}
+.modal.ghost{pointer-events:none;z-index:11;animation:mOut .2s ease-in forwards}
+.modal.ghost .card{animation:mDown .2s ease-in forwards}
+.modal.ghost.toswap{background:transparent}
+@media (prefers-reduced-motion:reduce){.modal,.modal .card,.modal.swap .card{animation:none!important}}
 @media(min-width:600px){.modal{align-items:center}.modal .card{height:auto;max-height:88vh;border-radius:18px;padding:18px 16px}.modal .card .btns:last-child{margin-top:16px;padding-top:0}}
 .card img{max-width:100%;max-height:45vh;object-fit:contain;flex-shrink:0;display:block;margin:0 auto 12px;border-radius:10px}
 .card .btns{display:flex;flex-direction:column;gap:8px;margin-top:16px}
@@ -8539,6 +8552,41 @@ window.addEventListener('resize', () => { if (lmap && state.tab === 'map') lmap.
 
 /* ------------------------------------------------------------------ menu, about, end screen */
 function closeModal(){ $('#modal').hidden = true; state.menuOpen = false; reshowDlg(); }
+
+/* Dialog animations without touching the game logic: the code still just sets #modal.hidden and #card.innerHTML.
+   A MutationObserver notices the change after the current task: newly opened -> CSS open animation;
+   still open with new content -> page-change animation; closed -> an inert copy plays the closing animation. */
+(function animateModal(){
+  const modal = $('#modal'), card = $('#card');
+  if (!modal || !window.MutationObserver) return;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  let wasOpen = !modal.hidden, lastHTML = card.innerHTML, lastScroll = 0;
+  card.addEventListener('scroll', () => { lastScroll = card.scrollTop; }, { passive: true });
+  const replay = cls => { modal.classList.remove(cls); void modal.offsetWidth; modal.classList.add(cls); };
+  modal.addEventListener('animationend', e => { if (e.target === card) modal.classList.remove('swap'); });
+  const ghost = () => {
+    const g = modal.cloneNode(true);
+    g.removeAttribute('id'); g.hidden = false; g.classList.remove('swap'); g.classList.add('ghost');
+    g.setAttribute('aria-hidden', 'true'); g.setAttribute('inert', '');
+    g.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+    g.querySelectorAll('audio,video').forEach(el => el.remove());
+    const gc = g.querySelector('.card'); gc.innerHTML = lastHTML;
+    g.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+    document.body.appendChild(g); gc.scrollTop = lastScroll;
+    const done = () => g.remove(); g.addEventListener('animationend', e => { if (e.target === g) done(); }); setTimeout(done, 600);
+  };
+  new MutationObserver(recs => {
+    const open = !modal.hidden, html = card.innerHTML;
+    // a new page = the card's own content was replaced (small live updates deeper inside don't count)
+    const replaced = recs.some(r => r.type === 'childList' && r.target === card && r.removedNodes.length);
+    if (!reduce.matches){
+      if (wasOpen && !open) ghost();
+      else if (wasOpen && open && replaced && html !== lastHTML){ lastScroll = 0; replay('swap'); }
+    }
+    if (open && !wasOpen) lastScroll = 0;
+    wasOpen = open; lastHTML = html;
+  }).observe(modal, { attributes: true, attributeFilter: ['hidden'], childList: true, subtree: true, characterData: true });
+})();
 const donateOn = () => !!(CFG.donateUrl || CFG.bankIban);
 const amountNum = () => (typeof CFG.donateAmount === 'number' && CFG.donateAmount > 0) ? CFG.donateAmount : 2.5;
 const amountStr = () => amountNum().toFixed(2).replace('.', lang === 'et' ? ',' : '.') + ' €';
