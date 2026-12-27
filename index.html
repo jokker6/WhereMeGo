@@ -107,6 +107,8 @@ canvas{width:100%;height:46vh;min-height:260px;background:var(--surface);border:
 .modal:not([hidden]) .card{animation:mUp .26s cubic-bezier(.2,.8,.3,1)}
 .modal.settled .card{animation:none}
 .modal.shown{animation:none}
+/* a closing dialog stays on screen a moment: if the game opens the next one meanwhile, it is a page change, not map-then-dialog */
+.modal.closing[hidden]{display:flex!important;pointer-events:none}
 /* page change: the card's background stays solid (a see-through card flashed the map); only its content slides in */
 .modal.swap .card{animation:none}
 .modal.swap .card > *{animation:mSwap .18s cubic-bezier(.2,.8,.3,1)}
@@ -8594,16 +8596,33 @@ function closeModal(){ $('#modal').hidden = true; state.menuOpen = false; reshow
     document.body.appendChild(g); gc.scrollTop = lastScroll;
     const done = () => g.remove(); g.addEventListener('animationend', e => { if (e.target === g) done(); }); setTimeout(done, 600);
   };
+  let closeTimer = 0;
+  const HOLD = 350;
   new MutationObserver(recs => {
     const open = !modal.hidden, html = card.innerHTML;
     // a new page = the card's own content was replaced (small live updates deeper inside don't count)
     const replaced = recs.some(r => r.type === 'childList' && r.target === card && r.removedNodes.length);
-    if (!reduce.matches){
-      if (wasOpen && !open) ghost();
-      else if (wasOpen && open && replaced && html !== lastHTML){ lastScroll = 0; replay('swap'); }
-    }
-    if (!open) modal.classList.remove('swap', 'settled', 'shown');
-    if (open && !wasOpen) lastScroll = 0;
+    if (wasOpen && !open){
+      // keep the old page on screen; close for real only if nothing new opens within HOLD ms
+      modal.classList.add('closing');
+      clearTimeout(closeTimer);
+      closeTimer = setTimeout(() => {
+        closeTimer = 0;
+        modal.classList.remove('closing');
+        if (!modal.hidden) return;
+        modal.classList.remove('swap', 'settled', 'shown');
+        if (!reduce.matches) ghost();
+      }, HOLD);
+    } else if (open && !wasOpen && closeTimer){
+      // the next dialog came while the old one was still held: just change the page
+      clearTimeout(closeTimer); closeTimer = 0;
+      modal.classList.remove('closing');
+      lastScroll = 0;
+      if (!reduce.matches && html !== lastHTML) replay('swap'); else modal.classList.add('settled');
+    } else if (open && !wasOpen){
+      modal.classList.remove('swap', 'settled', 'shown');
+      lastScroll = 0;
+    } else if (!reduce.matches && wasOpen && open && replaced && html !== lastHTML){ lastScroll = 0; replay('swap'); }
     wasOpen = open; lastHTML = html;
   }).observe(modal, { attributes: true, attributeFilter: ['hidden'], childList: true, subtree: true, characterData: true });
 })();
