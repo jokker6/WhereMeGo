@@ -105,6 +105,7 @@ canvas{width:100%;height:46vh;min-height:260px;background:var(--surface);border:
 @keyframes mDown{to{opacity:0;transform:translateY(34px)}}
 .modal:not([hidden]){animation:mFade .2s ease-out}
 .modal:not([hidden]) .card{animation:mUp .26s cubic-bezier(.2,.8,.3,1)}
+.modal.settled .card{animation:none}
 .modal.swap .card{animation:mSwap .22s cubic-bezier(.2,.8,.3,1)}
 .modal.ghost{pointer-events:none;z-index:11;animation:mOut .2s ease-in forwards}
 .modal.ghost .card{animation:mDown .2s ease-in forwards}
@@ -8574,10 +8575,11 @@ function closeModal(){ $('#modal').hidden = true; state.menuOpen = false; reshow
   let wasOpen = !modal.hidden, lastHTML = card.innerHTML, lastScroll = 0;
   card.addEventListener('scroll', () => { lastScroll = card.scrollTop; }, { passive: true });
   const replay = cls => { modal.classList.remove(cls); void modal.offsetWidth; modal.classList.add(cls); };
-  modal.addEventListener('animationend', e => { if (e.target === card) modal.classList.remove('swap'); });
+  // after a page change keep the card still: dropping .swap alone would restart the open animation (double fade)
+  modal.addEventListener('animationend', e => { if (e.target === card && modal.classList.contains('swap')){ modal.classList.add('settled'); modal.classList.remove('swap'); } });
   const ghost = () => {
     const g = modal.cloneNode(true);
-    g.removeAttribute('id'); g.hidden = false; g.classList.remove('swap'); g.classList.add('ghost');
+    g.removeAttribute('id'); g.hidden = false; g.classList.remove('swap', 'settled'); g.classList.add('ghost');
     g.setAttribute('aria-hidden', 'true'); g.setAttribute('inert', '');
     g.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
     g.querySelectorAll('audio,video').forEach(el => el.remove());
@@ -8594,6 +8596,7 @@ function closeModal(){ $('#modal').hidden = true; state.menuOpen = false; reshow
       if (wasOpen && !open) ghost();
       else if (wasOpen && open && replaced && html !== lastHTML){ lastScroll = 0; replay('swap'); }
     }
+    if (!open) modal.classList.remove('swap', 'settled');
     if (open && !wasOpen) lastScroll = 0;
     wasOpen = open; lastHTML = html;
   }).observe(modal, { attributes: true, attributeFilter: ['hidden'], childList: true, subtree: true, characterData: true });
