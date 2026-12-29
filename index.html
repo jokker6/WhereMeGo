@@ -8205,7 +8205,8 @@ function showMessage(id, text, media, buttons, noAudio){
     `<div class="btns">${buttons.map((b,i)=>`<button class="btn" data-i="${i}">${esc(u8safe(b))}</button>`).join('')}</div>`;
   $('#modal').hidden = false;
   $('#card').querySelectorAll('button').forEach(btn => btn.onclick = () => {
-    const label = buttons[+btn.dataset.i];
+    // Wherigo API: a MessageBox callback gets "Button1", "Button2", ... (not the button text)
+    const label = 'Button' + (+btn.dataset.i + 1);
     state.dlg = null;
     // run the game first and hide only if it opened nothing new: hiding and re-showing in one go
     // can restart the open animation on slow phones (the screen blinks between pages)
