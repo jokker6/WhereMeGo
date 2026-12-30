@@ -8040,6 +8040,9 @@ async function startCartridge(gwc){
   vm.setGlobal('__H_audio', idx => idx < 0 ? stopAudio() : playAudio(idx));
   vm.setGlobal('__H_status', text => { text = u8(text); log('ℹ ' + text); toast(text); });
   vm.setGlobal('__H_save', () => doSave());
+  // WhereMeGo extension: a cartridge may call WhereMeGo_Vibrate("ms,pause,ms") if it exists (Android; iPhone browsers cannot vibrate)
+  vm.setGlobal('WhereMeGo_Vibrate', p => { try { const v = String(p == null ? 300 : p).split(',').map(n => Math.max(0, Math.min(2000, +n || 0))).slice(0, 10);
+    if (navigator.vibrate) navigator.vibrate(v.length > 1 ? v : v[0]); } catch(e){} });
   // the Lua side cannot enumerate its own globals in Moonshine, so the host hands out a copy for save/restore
   vm.setGlobal('__H_globals', () => {
     const o = {};
